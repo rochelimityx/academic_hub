@@ -100,6 +100,7 @@ export const api = {
     venue: string
     year: number
     mode: JobMode
+    include_abstracts?: boolean
     limit_count?: number | null
   }) =>
     request<SyncJob>('/jobs', {

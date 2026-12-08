@@ -4,6 +4,24 @@
 
 ---
 
+## Session 2026-12-08 (Optional Abstract Fetching During Crawl Jobs) — Operator: `[gemini]`
+
+### 1. Summary of Changes
+- Added an optional `include_abstracts` toggle on conference crawl jobs so users can fetch official CVF abstracts directly during initial collection (in addition to AI-screening auto-enrichment or manual enrichment).
+- **Backend**:
+  - `backend/app/db/models.py` & `database.py`: Added `SyncJob.include_abstracts` column + safe additive SQLite `ALTER TABLE` migration in `init_db()`.
+  - `backend/app/schemas/paper.py` & `api/routes/jobs.py`: Added `include_abstracts` to `SyncJobCreate` / `SyncJobOut`.
+  - `backend/app/services/sync_manager.py`: When `include_abstracts=True`, runs `enrich_missing_abstracts()` concurrently after indexing papers and reports the enriched count in job logs.
+- **Frontend**:
+  - `frontend/src/types/index.ts` & `api/client.ts`: Added `include_abstracts`.
+  - `frontend/src/pages/JobsPage.tsx`: Added "采集时同时抓取官方摘要" checkbox and `"含摘要"` badge on job history cards.
+
+### 2. Verification Results (Observed)
+- `.\.venv\Scripts\pytest.exe -v`: **5 passed** in 2.05s.
+- `npm run build`: **0 errors** in 2.04s.
+
+---
+
 ## Session 2026-12-08 (Fix Google Drive Proxy Detection on Windows) — Operator: `[gemini]`
 
 ### 1. Root Cause & Fix

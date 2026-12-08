@@ -26,6 +26,28 @@ class Base(DeclarativeBase):
 def init_db() -> None:
     from app.db import models  # noqa: F401
     Base.metadata.create_all(bind=engine)
+    # Lightweight additive migration for existing SQLite databases
+    if settings.database_url.startswith("sqlite"):
+        with engine.begin() as conn:
+            cols = {
+                row[1]
+                for row in conn.exec_driver_sql("PRAGMA table_info(sync_jobs)").fetchall()
+            }
+            if cols and "include_abstracts" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE sync_jobs ADD COLUMN include_abstracts BOOLEAN NOT NULL DEFAULT 0"
+                )
+    # Lightweight additive migration for existing SQLite databases
+    if settings.database_url.startswith("sqlite"):
+        with engine.begin() as conn:
+            cols = {
+                row[1]
+                for row in conn.exec_driver_sql("PRAGMA table_info(sync_jobs)").fetchall()
+            }
+            if cols and "include_abstracts" not in cols:
+                conn.exec_driver_sql(
+                    "ALTER TABLE sync_jobs ADD COLUMN include_abstracts BOOLEAN NOT NULL DEFAULT 0"
+                )
 
 
 def get_db() -> Generator[Session, None, None]:

@@ -37,6 +37,7 @@ async def create_job(payload: SyncJobCreate, db: Session = Depends(get_db)) -> S
         venue=adapter.venue_key,
         year=payload.year,
         mode=payload.mode,
+        include_abstracts=payload.include_abstracts,
         limit_count=payload.limit_count,
         status="queued",
         log_message=f"Queued {adapter.venue_key} {payload.year} ({payload.mode})",

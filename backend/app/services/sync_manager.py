@@ -10,6 +10,7 @@ from app.core.config import settings
 from app.db.database import SessionLocal
 from app.db.models import Paper, SyncJob, utcnow
 from app.services.drive_service import drive_service
+from app.services.topic_screener import enrich_missing_abstracts
 
 
 class SyncManager:
@@ -148,6 +149,7 @@ class SyncManager:
             venue = job.venue
             year = job.year
             mode = job.mode
+            include_abstracts = job.include_abstracts
             limit_count = job.limit_count
         finally:
             db.close()
@@ -200,7 +202,11 @@ class SyncManager:
                 job = db.get(SyncJob, job_id)
                 if job:
                     job.total_papers = len(paper_ids_to_sync)
-                    if mode == "metadata_only":
+                    if include_abstracts and paper_ids_to_sync:
+                        job.log_message = (
+                            f"已导入 {len(paper_ids_to_sync)} 篇索引，正在并发抓取官方摘要..."
+                        )
+                    elif mode == "metadata_only":
                         job.processed_papers = len(paper_ids_to_sync)
                         job.status = "completed"
                         job.finished_at = utcnow()
@@ -212,6 +218,29 @@ class SyncManager:
                 db.commit()
             finally:
                 db.close()
+
+            if include_abstracts and paper_ids_to_sync and job_id not in self._cancel_flags:
+                enriched, abs_failed = await enrich_missing_abstracts(paper_ids_to_sync, concurrency=6)
+                db = SessionLocal()
+                try:
+                    job = db.get(SyncJob, job_id)
+                    if job:
+                        if mode == "metadata_only":
+                            job.processed_papers = len(paper_ids_to_sync)
+                            job.status = "completed"
+                            job.finished_at = utcnow()
+                            job.log_message = (
+                                f"已导入 {len(paper_ids_to_sync)} 篇 {venue} {year} 论文，"
+                                f"新增补全摘要 {enriched} 篇"
+                                + (f"（{abs_failed} 篇无摘要或失败）" if abs_failed else "。")
+                            )
+                        else:
+                            job.log_message = (
+                                f"摘要抓取完成（新增 {enriched} 篇），开始同步 PDF 到 Google Drive..."
+                            )
+                        db.commit()
+                finally:
+                    db.close()
 
             if mode == "metadata_only":
                 return

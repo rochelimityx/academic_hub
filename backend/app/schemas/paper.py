@@ -69,6 +69,7 @@ class SyncJobCreate(BaseModel):
     venue: str = Field(..., examples=["CVPR"])
     year: int = Field(..., ge=2013, le=2030, examples=[2024])
     mode: JobMode = "metadata_only"
+    include_abstracts: bool = False
     limit_count: int | None = Field(default=None, ge=1, le=10000)
 
 
@@ -77,6 +78,7 @@ class SyncJobOut(BaseModel):
     venue: str
     year: int
     mode: str
+    include_abstracts: bool = False
     limit_count: int | None
     status: str
     total_papers: int

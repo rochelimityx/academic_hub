@@ -64,6 +64,7 @@ export interface SyncJob {
   venue: string
   year: number
   mode: JobMode
+  include_abstracts: boolean
   limit_count: number | null
   status: 'queued' | 'running' | 'completed' | 'completed_with_errors' | 'failed' | 'cancelled'
   total_papers: number

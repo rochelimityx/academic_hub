@@ -54,6 +54,7 @@ class SyncJob(Base):
     venue: Mapped[str] = mapped_column(String(32), index=True)
     year: Mapped[int] = mapped_column(Integer, index=True)
     mode: Mapped[str] = mapped_column(String(32), default="metadata_only")  # metadata_only | download_and_sync
+    include_abstracts: Mapped[bool] = mapped_column(Boolean, default=False)
     limit_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     status: Mapped[str] = mapped_column(String(32), default="queued", index=True)

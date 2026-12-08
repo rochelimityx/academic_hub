@@ -13,6 +13,7 @@ export function JobsPage({ venues, driveStatus, onGoToSettings }: Props) {
   const [venue, setVenue] = useState('CVPR')
   const [year, setYear] = useState(2024)
   const [mode, setMode] = useState<JobMode>('metadata_only')
+  const [includeAbstracts, setIncludeAbstracts] = useState(false)
   const [limitText, setLimitText] = useState('20')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
@@ -44,6 +45,7 @@ export function JobsPage({ venues, driveStatus, onGoToSettings }: Props) {
         venue,
         year,
         mode,
+        include_abstracts: includeAbstracts,
         limit_count: limitCount && limitCount > 0 ? limitCount : null,
       })
       await loadJobs()
@@ -184,7 +186,17 @@ export function JobsPage({ venues, driveStatus, onGoToSettings }: Props) {
           </div>
         )}
 
-        <div className="mt-5 flex justify-end">
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              checked={includeAbstracts}
+              onChange={(e) => setIncludeAbstracts(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            />
+            采集时同时抓取官方摘要（需逐篇请求详情页，整届 2500+ 篇约需 2–4 分钟）
+          </label>
+
           <button
             onClick={handleStartJob}
             disabled={submitting}
@@ -239,6 +251,11 @@ export function JobsPage({ venues, driveStatus, onGoToSettings }: Props) {
                       <span className="rounded-md bg-white px-2 py-0.5 text-xs font-medium text-slate-600 ring-1 ring-slate-200">
                         {job.mode === 'download_and_sync' ? 'PDF 同步云盘' : '仅元数据'}
                       </span>
+                      {job.include_abstracts && (
+                        <span className="rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700">
+                          含摘要
+                        </span>
+                      )}
                       {job.limit_count && (
                         <span className="text-xs text-slate-500">上限 {job.limit_count} 篇</span>
                       )}
