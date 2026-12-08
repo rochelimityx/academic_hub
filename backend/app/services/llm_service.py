@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 from dataclasses import dataclass
@@ -139,11 +140,26 @@ class LLMService:
             ],
         }
 
+        max_attempts = 5
+        last_error = ""
         async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
-            resp = await client.post(endpoint, headers=headers, json=payload)
-            if resp.status_code >= 400:
-                raise RuntimeError(f"LLM API 请求失败 (HTTP {resp.status_code}): {resp.text[:400]}")
-            data = resp.json()
+            for attempt in range(max_attempts):
+                resp = await client.post(endpoint, headers=headers, json=payload)
+                if resp.status_code == 429 or resp.status_code >= 500:
+                    last_error = f"HTTP {resp.status_code}: {resp.text[:400]}"
+                    if attempt < max_attempts - 1:
+                        retry_after = resp.headers.get("Retry-After", "").strip()
+                        try:
+                            wait_sec = min(30.0, max(2.0, float(retry_after)))
+                        except ValueError:
+                            wait_sec = min(25.0, 3.0 * (2**attempt))
+                        await asyncio.sleep(wait_sec)
+                        continue
+                    raise RuntimeError(f"LLM API 请求失败 ({last_error})")
+                if resp.status_code >= 400:
+                    raise RuntimeError(f"LLM API 请求失败 (HTTP {resp.status_code}): {resp.text[:400]}")
+                data = resp.json()
+                break
 
         choices = data.get("choices") or []
         if not choices:

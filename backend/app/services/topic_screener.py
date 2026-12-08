@@ -164,6 +164,8 @@ class TopicScreener:
                     stage1_matched=len(matched_ids),
                     log_message=f"第一阶段初筛进度：{min(idx + batch_size, len(candidate_pairs))}/{len(candidate_pairs)} 篇，已初筛命中 {len(matched_ids)} 篇...",
                 )
+                if idx + batch_size < len(candidate_pairs):
+                    await asyncio.sleep(1.0)
 
             if not matched_ids:
                 self._update_run(
@@ -244,6 +246,8 @@ class TopicScreener:
                     run_id,
                     log_message=f"第二阶段精排进度：{min(idx + s2_batch_size, len(ordered_ids))}/{len(ordered_ids)} 篇...",
                 )
+                if idx + s2_batch_size < len(ordered_ids):
+                    await asyncio.sleep(1.0)
 
             # Save results & apply auto_tag for papers >= min_score
             db = SessionLocal()

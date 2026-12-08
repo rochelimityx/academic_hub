@@ -4,6 +4,24 @@
 
 ---
 
+## Session 2026-12-08 (LLM 429 Exponential Backoff & Batch Pacing) — Operator: `[gemini]`
+
+### 1. Summary of Changes
+- `backend/app/services/llm_service.py`: Added automatic retry with exponential backoff (up to 5 attempts, honoring `Retry-After` header) on HTTP 429 / 5xx responses so free-tier rate limits do not immediately abort screening runs.
+- `backend/app/services/topic_screener.py`: Added a 1.0s polite pause between Stage 1 and Stage 2 LLM batches.
+- **Verification**: `.\.venv\Scripts\pytest.exe -v` -> **5 passed** in 2.1s.
+
+---
+
+## Session 2026-12-08 (Full Abstract Display in Library & Reader Modal) — Operator: `[gemini]`
+
+### 1. Summary of Changes
+- `frontend/src/pages/LibraryPage.tsx`: Added "展开完整摘要 / 收起摘要" toggle on paper cards that exceed 2 lines.
+- `frontend/src/components/PdfReaderModal.tsx`: Added an open-by-default scrollable **官方摘要（Abstract）** panel above the reading notes editor.
+- **Verification**: `npm run build` -> **0 errors** in 8.62s.
+
+---
+
 ## Session 2026-12-08 (Optional Abstract Fetching During Crawl Jobs) — Operator: `[gemini]`
 
 ### 1. Summary of Changes
