@@ -4,6 +4,22 @@
 
 ---
 
+## Session 2026-12-08 (Fix Google Drive Proxy Detection on Windows) — Operator: `[gemini]`
+
+### 1. Root Cause & Fix
+- `credentials.json` and `token.json` were present, but `google-api-python-client` (`httplib2`) does not automatically read Windows WinINet proxy settings (`127.0.0.1:7897`) and lacked `PySocks`, causing `/api/drive/status` to hang/timeout and the frontend `Promise.all` to leave `driveStatus` as `null` (misleadingly showing "未找到 credentials.json").
+- **Fixed**:
+  - `backend/app/services/drive_service.py`: Added `_detect_proxy_url()` (env vars + Windows registry `Internet Settings`), `_ensure_proxy_env()`, and `_build_httplib2_http(timeout=...)` using `httplib2.proxy_info_from_url(...)` + `google_auth_httplib2.AuthorizedHttp`.
+  - `backend/requirements.txt`: Added `pysocks==1.7.1` and installed into `backend\.venv`.
+  - `frontend/src/App.tsx`: Switched `refreshMeta` from `Promise.all` to `Promise.allSettled` so one failing/slow endpoint does not blank out the others.
+
+### 2. Verification Results (Observed)
+- Direct Python check (`drive_service.get_status()`): returned `credentials_present: true`, `connected: true`, `account_email: "rochelimityx@gmail.com"`.
+- `.\.venv\Scripts\pytest.exe -v`: **5 passed** in 2.73s.
+- `npm run build`: **0 errors** in 2.91s.
+
+---
+
 ## Session 2026-12-08 (Abstract Enrichment + Two-Stage LLM Topic Screening) — Operator: `[gemini]`
 
 ### 1. Summary of Changes

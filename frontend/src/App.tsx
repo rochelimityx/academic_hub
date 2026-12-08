@@ -22,18 +22,14 @@ export default function App() {
   const [llmConfig, setLlmConfig] = useState<LLMConfig | null>(null)
 
   const refreshMeta = async () => {
-    try {
-      const [v, d, l] = await Promise.all([
-        api.getVenues(),
-        api.getDriveStatus(),
-        api.getLlmConfig(),
-      ])
-      setVenues(v)
-      setDriveStatus(d)
-      setLlmConfig(l)
-    } catch {
-      // backend may still be starting
-    }
+    const [vRes, dRes, lRes] = await Promise.allSettled([
+      api.getVenues(),
+      api.getDriveStatus(),
+      api.getLlmConfig(),
+    ])
+    if (vRes.status === 'fulfilled') setVenues(vRes.value)
+    if (dRes.status === 'fulfilled') setDriveStatus(dRes.value)
+    if (lRes.status === 'fulfilled') setLlmConfig(lRes.value)
   }
 
   useEffect(() => {

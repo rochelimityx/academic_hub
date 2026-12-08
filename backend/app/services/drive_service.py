@@ -1,9 +1,13 @@
 import io
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
+import google_auth_httplib2
+import httplib2
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
@@ -11,6 +15,55 @@ from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload, MediaIoBaseDownload
 
 from app.core.config import settings
+
+
+def _detect_proxy_url() -> str | None:
+    for key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+        val = os.environ.get(key, "").strip()
+        if val:
+            return val
+    if os.name == "nt":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            ) as key:
+                enabled, _ = winreg.QueryValueEx(key, "ProxyEnable")
+                if int(enabled) == 1:
+                    server, _ = winreg.QueryValueEx(key, "ProxyServer")
+                    server = str(server).strip()
+                    if server:
+                        if "=" in server:
+                            # e.g. "http=127.0.0.1:7897;https=127.0.0.1:7897"
+                            parts = dict(item.split("=", 1) for item in server.split(";") if "=" in item)
+                            server = parts.get("https") or parts.get("http") or server
+                        if not server.startswith(("http://", "https://", "socks")):
+                            server = f"http://{server}"
+                        return server
+        except Exception:
+            pass
+    return None
+
+
+def _ensure_proxy_env() -> str | None:
+    proxy_url = _detect_proxy_url()
+    if proxy_url:
+        os.environ.setdefault("HTTP_PROXY", proxy_url)
+        os.environ.setdefault("HTTPS_PROXY", proxy_url)
+    return proxy_url
+
+
+def _build_httplib2_http(timeout: int = 15) -> httplib2.Http:
+    proxy_url = _ensure_proxy_env()
+    if proxy_url:
+        try:
+            proxy_info = httplib2.proxy_info_from_url(proxy_url)
+            return httplib2.Http(timeout=timeout, proxy_info=proxy_info)
+        except Exception:
+            pass
+    return httplib2.Http(timeout=timeout)
 
 
 DRIVE_SCOPES = [
@@ -45,6 +98,7 @@ class GoogleDriveService:
 
         if creds and creds.expired and creds.refresh_token:
             try:
+                _ensure_proxy_env()
                 creds.refresh(Request())
                 self._save_credentials(creds)
             except Exception:
@@ -70,7 +124,8 @@ class GoogleDriveService:
 
         if creds is not None:
             try:
-                service = build("drive", "v3", credentials=creds, cache_discovery=False)
+                authed_http = google_auth_httplib2.AuthorizedHttp(creds, http=_build_httplib2_http(timeout=10))
+                service = build("drive", "v3", http=authed_http, cache_discovery=False)
                 about = service.about().get(fields="user(emailAddress)").execute()
                 account_email = about.get("user", {}).get("emailAddress")
             except Exception as exc:
@@ -107,6 +162,7 @@ class GoogleDriveService:
     def exchange_code(self, code: str) -> None:
         if not self.credentials_present():
             raise FileNotFoundError("Google OAuth credentials.json is missing.")
+        _ensure_proxy_env()
         flow = Flow.from_client_secrets_file(
             str(settings.credentials_file),
             scopes=DRIVE_SCOPES,
@@ -125,7 +181,8 @@ class GoogleDriveService:
         creds = self._load_credentials()
         if creds is None:
             raise RuntimeError("Google Drive is not connected. Please authorize in Settings first.")
-        return build("drive", "v3", credentials=creds, cache_discovery=False)
+        authed_http = google_auth_httplib2.AuthorizedHttp(creds, http=_build_httplib2_http(timeout=30))
+        return build("drive", "v3", http=authed_http, cache_discovery=False)
 
     def _get_or_create_folder(self, service, name: str, parent_id: str = "root") -> str:
         cache_key = (parent_id, name)
