@@ -1,0 +1,46 @@
+# AcademicHub — Bidirectional Handoff Log (`Gemini` <-> `agy`)
+
+> **Rule**: Always read `AGENTS.md` and the latest entry below before starting work. Always append a new entry and commit before finishing a session.
+
+---
+
+## Session 2026-12-08 (Initial MVP Scaffold) — Operator: `[gemini]`
+
+### 1. Current State
+Project initialized in `D:\academic_app` with a complete, runnable **Phase 1 MVP** for crawling **CVPR** (plus ICCV/WACV via CVF Open Access) camera-ready PDFs, syncing to Google Drive, and browsing/reading/annotating papers in a modern web UI.
+
+### 2. What Was Built
+- **Collaboration & Docs**:
+  - `AGENTS.md`: Engineering rules, Windows commands, API sync rules, Gemini <-> agy handoff protocol.
+  - `docs/ARCHITECTURE.md`: Data flow, SQLite/SQLAlchemy schema (`papers`, `sync_jobs`), REST API contract, 3-phase roadmap.
+  - `README.md`, `.gitignore`, `start-backend.ps1`, `start-frontend.ps1`.
+- **Backend (`D:\academic_app\backend`, Python 3.11.7 + FastAPI + SQLAlchemy 2 + SQLite)**:
+  - `app/core/config.py`: Settings & path resolution (`data/academic_hub.db`, `secrets/credentials.json`, `secrets/token.json`).
+  - `app/db/database.py`, `app/db/models.py`: `Paper` (includes Phase 2 fields `read_status`, `starred`, `tags_json`, `notes`) and `SyncJob`.
+  - `app/adapters/base.py`, `app/adapters/cvf.py`, `app/adapters/registry.py`: Pluggable `ConferenceAdapter` + production `CVFAdapter` (CVPR, ICCV, WACV) parsing `openaccess.thecvf.com/{VENUE}{YEAR}?day=all` with fallback.
+  - `app/services/drive_service.py`: Google Drive OAuth 2.0 flow, `/AcademicHub/Papers/{Venue}/{Year}/` folder hierarchy cache, resumable upload with filename deduplication, PDF byte streaming.
+  - `app/services/sync_manager.py`: Async semaphore-throttled job runner supporting `metadata_only` & `download_and_sync`, idempotent skip for already-synced papers, temp file cleanup, cancellation, and single-paper sync.
+  - `app/api/routes/{papers,jobs,drive,venues}.py` & `app/main.py`: Full REST API including `/api/papers/{id}/pdf` proxy (streams from Drive if synced, falls back to official CVF PDF for instant preview).
+  - `tests/test_cvf_and_api.py` & `pytest.ini`.
+- **Frontend (`D:\academic_app\frontend`, Vite 6 + React 19 + TypeScript + Tailwind CSS v4 + Lucide)**:
+  - `src/types/index.ts` & `src/api/client.ts`: Typed API layer synced with backend schemas.
+  - `src/App.tsx`: Responsive sidebar navigation (论文库 / 采集任务 / 云盘与设置) + live Google Drive status pill.
+  - `src/pages/LibraryPage.tsx`: KPI cards, search & multi-filter toolbar, paper cards (star, read status, sync status, one-click BibTeX copy, single-paper Drive sync, Drive/CVF external links).
+  - `src/components/PdfReaderModal.tsx`: Split-view modal with embedded PDF reader + Markdown notes & reading status editor.
+  - `src/pages/JobsPage.tsx`: Venue/Year/Mode launcher with quick test-run presets (10 / 50 / all) + 2.5s auto-polling progress bars & cancel button.
+  - `src/pages/SettingsPage.tsx`: Google Drive OAuth status, connect/disconnect buttons, copyable redirect URI, and 4-step Cloud Console guide.
+
+### 3. Verification Results (Observed)
+- **Backend venv & dependencies**: Created `backend\.venv` via `conda run -n base python -m venv .venv`; `pip install -r requirements.txt` succeeded (`exit_code: 0`).
+- **Backend tests**: `.\.venv\Scripts\pytest.exe -v` -> **2 passed** (`test_parse_cvf_proceedings_html`, `test_api_health_and_venues`) in 3.91s (`exit_code: 0`).
+- **Frontend dependencies**: `npm install --registry=https://registry.npmmirror.com --no-audit --no-fund` -> added 84 packages (`exit_code: 0`).
+- **Frontend typecheck & build**: `npm run build` (`tsc -b && vite build`) -> **0 errors**, built `dist/` in 2.94s (`exit_code: 0`).
+
+### 4. Known Notes & Next Steps (Ready for `agy` or `Gemini`)
+1. **User One-Time Setup for Google Drive**: User needs to place Google Cloud OAuth Web Client JSON at `D:\academic_app\secrets\credentials.json` (redirect URI: `http://127.0.0.1:8000/api/drive/callback`), then click **连接 Google Drive** in Settings. (Metadata-only CVPR crawl + online CVF PDF preview work immediately without credentials.)
+2. **Suggested Next Tasks**:
+   - Run a live smoke test of `CVPR 2024` (`limit_count=10`, `metadata_only`) against `openaccess.thecvf.com` and verify end-to-end UI rendering.
+   - Add `POST /api/jobs/{job_id}/retry-failed` endpoint & UI button for one-click retry of failed downloads.
+   - Add `OpenReviewAdapter` (ICLR / NeurIPS / ICML) and `ACLAnthologyAdapter` (ACL / EMNLP) in `backend/app/adapters/`.
+   - Add abstract lazy-fetching from CVF paper detail pages and tag editing UI on `LibraryPage` / `PdfReaderModal`.
+   - For anytime remote access, add authentication middleware (JWT / Google login) + Cloudflare Tunnel deployment guide.
