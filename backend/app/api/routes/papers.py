@@ -8,16 +8,21 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.database import get_db
-from app.db.models import Paper
+from app.db.models import Paper, SyncJob
 from app.schemas.paper import (
+    BatchSyncRequest,
+    EnrichAbstractsRequest,
+    EnrichAbstractsResponse,
     LibraryStats,
     PaperListResponse,
     PaperOut,
     PaperUpdate,
+    SyncJobOut,
     VenueYearCount,
 )
 from app.services.drive_service import drive_service
 from app.services.sync_manager import sync_manager
+from app.services.topic_screener import enrich_missing_abstracts
 
 
 router = APIRouter(prefix="/papers", tags=["papers"])
@@ -147,6 +152,52 @@ def get_library_stats(db: Session = Depends(get_db)) -> LibraryStats:
         starred_papers=starred,
         by_venue_year=by_vy,
     )
+
+
+@router.post("/batch-sync", response_model=SyncJobOut, status_code=201)
+async def batch_sync_papers(payload: BatchSyncRequest, db: Session = Depends(get_db)) -> SyncJobOut:
+    existing = db.scalars(select(Paper).where(Paper.id.in_(payload.paper_ids))).all()
+    if not existing:
+        raise HTTPException(status_code=404, detail="No matching papers found")
+
+    venues = sorted({p.venue for p in existing})
+    years = sorted({p.year for p in existing}, reverse=True)
+    job = SyncJob(
+        venue=venues[0] if len(venues) == 1 else "MIXED",
+        year=years[0],
+        mode="download_and_sync",
+        limit_count=len(existing),
+        status="queued",
+        total_papers=len(existing),
+        log_message=f"已创建精选同步任务，共 {len(existing)} 篇论文待归档至 Google Drive...",
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    sync_manager.start_selected_sync_job(job.id, [p.id for p in existing])
+    return SyncJobOut.model_validate(job, from_attributes=True)
+
+
+@router.post("/enrich-abstracts", response_model=EnrichAbstractsResponse)
+async def enrich_abstracts_endpoint(
+    payload: EnrichAbstractsRequest,
+    db: Session = Depends(get_db),
+) -> EnrichAbstractsResponse:
+    stmt = select(Paper.id).where(Paper.detail_url != "", or_(Paper.abstract.is_(None), Paper.abstract == ""))
+    if payload.paper_ids:
+        stmt = stmt.where(Paper.id.in_(payload.paper_ids))
+    if payload.venue:
+        stmt = stmt.where(Paper.venue == payload.venue.strip().upper())
+    if payload.year is not None:
+        stmt = stmt.where(Paper.year == payload.year)
+
+    target_ids = list(db.scalars(stmt.order_by(Paper.id.desc()).limit(payload.limit)).all())
+    if not target_ids:
+        return EnrichAbstractsResponse(requested=0, enriched=0, failed=0)
+
+    enriched, failed = await enrich_missing_abstracts(target_ids, concurrency=6)
+    return EnrichAbstractsResponse(requested=len(target_ids), enriched=enriched, failed=failed)
 
 
 @router.patch("/{paper_id}", response_model=PaperOut)

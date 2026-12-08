@@ -46,6 +46,27 @@ export function LibraryPage({ venues, onGoToJobs }: Props) {
   const [activePaper, setActivePaper] = useState<Paper | null>(null)
   const [copiedId, setCopiedId] = useState<number | null>(null)
   const [syncingId, setSyncingId] = useState<number | null>(null)
+  const [enriching, setEnriching] = useState(false)
+  const [enrichTip, setEnrichTip] = useState('')
+
+  const handleEnrichAbstracts = async () => {
+    setEnriching(true)
+    setEnrichTip('')
+    setError('')
+    try {
+      const res = await api.enrichAbstracts({
+        venue: venue || undefined,
+        year: year ? Number(year) : undefined,
+        limit: 50,
+      })
+      setEnrichTip(`摘要补全完成：本次处理 ${res.requested} 篇，成功补全 ${res.enriched} 篇。`)
+      await fetchAll()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '补全摘要失败')
+    } finally {
+      setEnriching(false)
+    }
+  }
 
   const fetchAll = async () => {
     setLoading(true)
@@ -199,6 +220,15 @@ export function LibraryPage({ venues, onGoToJobs }: Props) {
         </button>
 
         <button
+          onClick={handleEnrichAbstracts}
+          disabled={enriching}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-50"
+          title="批量从 CVF 官方详情页补全最多 50 篇缺失的摘要"
+        >
+          {enriching ? '补全摘要中...' : '补全缺失摘要'}
+        </button>
+
+        <button
           onClick={fetchAll}
           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 transition hover:bg-slate-50"
           title="刷新"
@@ -206,6 +236,12 @@ export function LibraryPage({ venues, onGoToJobs }: Props) {
           <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
         </button>
       </div>
+
+      {enrichTip && (
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {enrichTip}
+        </div>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
@@ -273,6 +309,25 @@ export function LibraryPage({ venues, onGoToJobs }: Props) {
                     <p className="mt-1.5 line-clamp-1 text-sm text-slate-500">
                       {paper.authors.length ? paper.authors.join(', ') : '作者信息未收录'}
                     </p>
+
+                    {paper.tags.length > 0 && (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {paper.tags.map((t) => (
+                          <span
+                            key={t}
+                            className="rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700"
+                          >
+                            #{t}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {paper.abstract && (
+                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                        {paper.abstract}
+                      </p>
+                    )}
 
                     {paper.error_message && (
                       <p className="mt-2 text-xs text-rose-600">错误：{paper.error_message}</p>

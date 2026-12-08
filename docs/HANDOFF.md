@@ -4,6 +4,40 @@
 
 ---
 
+## Session 2026-12-08 (Abstract Enrichment + Two-Stage LLM Topic Screening) — Operator: `[gemini]`
+
+### 1. Summary of Changes
+Implemented official CVF abstract enrichment, universal OpenAI-compatible LLM integration, two-stage AI topic screening (both "screen-before-download" and "screen-in-library"), and selective batch sync to Google Drive.
+
+### 2. Touched Files
+- **Backend**:
+  - `backend/app/core/config.py`: Added `llm_config_path` (`secrets/llm_config.json`) and env fallbacks (`llm_base_url`, `llm_api_key`, `llm_model`).
+  - `backend/app/db/models.py`: Added `TopicScreeningRun` and `TopicScreeningResult` ORM models.
+  - `backend/app/schemas/paper.py`: Added `BatchSyncRequest`, `EnrichAbstractsRequest/Response`, `LLMConfigOut/Update`, `LLMTestResponse`, `TopicScreenCreate`, `TopicScreeningRunOut/Detail`.
+  - `backend/app/adapters/cvf.py`: Added `parse_cvf_abstract_html` (`<div id="abstract">`) and `fetch_cvf_abstract`.
+  - `backend/app/services/llm_service.py`: New universal OpenAI-compatible async client (supports Gemini OpenAI-compat, DeepSeek, OpenAI, Ollama, etc.) with markdown-fence-tolerant JSON extraction and masked API key handling.
+  - `backend/app/services/topic_screener.py`: New two-stage async screening pipeline (Stage 1 batch title triage -> optional concurrent CVF abstract enrichment -> Stage 2 0–10 scoring + Chinese rationale + optional auto-tagging).
+  - `backend/app/services/sync_manager.py`: Added `start_selected_sync_job` / `_run_selected_sync` for syncing user-selected papers to Google Drive.
+  - `backend/app/api/routes/ai.py`, `papers.py`, `main.py`: Added `/api/ai/*`, `/api/papers/batch-sync`, and `/api/papers/enrich-abstracts`.
+  - `backend/tests/test_ai_and_abstract.py`: Added 3 unit/API tests for CVF abstract parsing, JSON extraction, and `/api/ai/*` endpoints.
+- **Frontend**:
+  - `frontend/src/types/index.ts` & `frontend/src/api/client.ts`: Synced all new DTOs and API methods.
+  - `frontend/src/pages/AiScreenPage.tsx`: New **AI 主题筛选** workspace (topic input + presets, scope selector `not_synced`/`all`/`synced`, 2-stage abstract toggle, auto-tag, live polling, score-sorted results with expandable abstracts, score threshold quick-select, and one-click batch sync to Google Drive).
+  - `frontend/src/pages/SettingsPage.tsx`: Added **大模型 API 配置** card with DeepSeek / Gemini / OpenAI / Ollama presets and connectivity test.
+  - `frontend/src/pages/LibraryPage.tsx`: Added "补全缺失摘要" toolbar button, tag badges, and abstract preview on paper cards.
+  - `frontend/src/App.tsx`: Added **AI 主题筛选** nav tab and sidebar LLM readiness indicator.
+
+### 3. Verification Results (Observed)
+- **Backend tests**: `.\.venv\Scripts\pytest.exe -v` -> **5 passed** in 3.21s (`exit_code: 0`).
+- **Frontend build**: `npm run build` (`tsc -b && vite build`) -> **0 errors**, built `dist/` in 10.11s (`exit_code: 0`).
+
+### 4. Next Steps (Ready for `agy` or `Gemini`)
+1. User configures LLM API Key in **云盘与设置** (and Google Drive `credentials.json` when ready for cloud sync).
+2. Add `OpenReviewAdapter` (ICLR/NeurIPS/ICML) and `ACLAnthologyAdapter` (ACL/EMNLP).
+3. Add `POST /api/jobs/{job_id}/retry-failed` and PDF full-text / vector RAG search for Phase 3.
+
+---
+
 ## Session 2026-12-08 (Initial MVP Scaffold) — Operator: `[gemini]`
 
 ### 1. Current State

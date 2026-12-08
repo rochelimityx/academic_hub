@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{(PROJECT_ROOT / 'data' / 'academic_hub.db').as_posix()}"
     google_credentials_path: str = str(PROJECT_ROOT / "secrets" / "credentials.json")
     google_token_path: str = str(PROJECT_ROOT / "secrets" / "token.json")
+    llm_config_path: str = str(PROJECT_ROOT / "secrets" / "llm_config.json")
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
     google_drive_root_folder: str = "AcademicHub"
     google_oauth_redirect_uri: str = "http://127.0.0.1:8000/api/drive/callback"
 
@@ -57,6 +61,13 @@ class Settings(BaseSettings):
     @property
     def token_file(self) -> Path:
         path = Path(self.google_token_path)
+        if not path.is_absolute():
+            path = (PROJECT_ROOT / "backend" / path).resolve()
+        return path
+
+    @property
+    def llm_config_file(self) -> Path:
+        path = Path(self.llm_config_path)
         if not path.is_absolute():
             path = (PROJECT_ROOT / "backend" / path).resolve()
         return path

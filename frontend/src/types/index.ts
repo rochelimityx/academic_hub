@@ -94,3 +94,57 @@ export interface DriveStatus {
   redirect_uri: string
   error: string | null
 }
+
+export interface LLMConfig {
+  configured: boolean
+  base_url: string
+  model: string
+  api_key_masked: string
+}
+
+export interface LLMTestResponse {
+  ok: boolean
+  model: string
+  reply: string
+  error: string
+}
+
+export interface EnrichAbstractsResponse {
+  requested: number
+  enriched: number
+  failed: number
+}
+
+export type ScreeningScope = 'all' | 'not_synced' | 'synced'
+
+export interface TopicScreeningResultItem {
+  paper_id: number
+  score: number
+  reason: string
+  paper: Paper
+}
+
+export interface TopicScreeningRun {
+  id: number
+  topic: string
+  venue: string
+  year: number | null
+  scope: ScreeningScope
+  use_abstract_rerank: boolean
+  min_score: number
+  auto_tag: string
+  model_used: string
+  status: 'queued' | 'running' | 'completed' | 'failed'
+  stage: string
+  total_candidates: number
+  stage1_matched: number
+  final_matched: number
+  log_message: string
+  created_at: string
+  updated_at: string
+  finished_at: string | null
+}
+
+export interface TopicScreeningRunDetail extends TopicScreeningRun {
+  results: TopicScreeningResultItem[]
+}

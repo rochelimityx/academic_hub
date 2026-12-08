@@ -1,11 +1,17 @@
 import type {
   DriveStatus,
+  EnrichAbstractsResponse,
   JobMode,
   LibraryStats,
+  LLMConfig,
+  LLMTestResponse,
   Paper,
   PaperListResponse,
   ReadStatus,
+  ScreeningScope,
   SyncJob,
+  TopicScreeningRun,
+  TopicScreeningRunDetail,
   VenueInfo,
 } from '../types'
 
@@ -69,6 +75,23 @@ export const api = {
   syncSinglePaper: (paperId: number) =>
     request<Paper>(`/papers/${paperId}/sync`, { method: 'POST' }),
 
+  batchSyncPapers: (paperIds: number[]) =>
+    request<SyncJob>('/papers/batch-sync', {
+      method: 'POST',
+      body: JSON.stringify({ paper_ids: paperIds }),
+    }),
+
+  enrichAbstracts: (payload: {
+    paper_ids?: number[]
+    venue?: string
+    year?: number
+    limit?: number
+  }) =>
+    request<EnrichAbstractsResponse>('/papers/enrich-abstracts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   getPaperPdfUrl: (paperId: number) => `${API_BASE}/papers/${paperId}/pdf`,
 
   listJobs: () => request<SyncJob[]>('/jobs'),
@@ -92,4 +115,32 @@ export const api = {
   getDriveAuthUrl: () => request<{ auth_url: string }>('/drive/auth-url'),
 
   disconnectDrive: () => request<{ disconnected: boolean }>('/drive/disconnect', { method: 'POST' }),
+
+  getLlmConfig: () => request<LLMConfig>('/ai/config'),
+
+  updateLlmConfig: (payload: { base_url: string; model: string; api_key?: string }) =>
+    request<LLMConfig>('/ai/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  testLlmConnection: () => request<LLMTestResponse>('/ai/test', { method: 'POST' }),
+
+  createTopicScreening: (payload: {
+    topic: string
+    venue?: string
+    year?: number
+    scope: ScreeningScope
+    use_abstract_rerank: boolean
+    min_score: number
+    auto_tag?: string
+  }) =>
+    request<TopicScreeningRun>('/ai/screen', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  listScreeningRuns: () => request<TopicScreeningRun[]>('/ai/runs'),
+
+  getScreeningRun: (runId: number) => request<TopicScreeningRunDetail>(`/ai/runs/${runId}`),
 }

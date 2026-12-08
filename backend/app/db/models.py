@@ -66,3 +66,43 @@ class SyncJob(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TopicScreeningRun(Base):
+    __tablename__ = "topic_screening_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    topic: Mapped[str] = mapped_column(Text)
+    venue: Mapped[str] = mapped_column(String(32), default="")
+    year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    scope: Mapped[str] = mapped_column(String(32), default="all")  # all | not_synced | synced
+    use_abstract_rerank: Mapped[bool] = mapped_column(Boolean, default=True)
+    min_score: Mapped[int] = mapped_column(Integer, default=6)
+    auto_tag: Mapped[str] = mapped_column(String(64), default="")
+    model_used: Mapped[str] = mapped_column(String(128), default="")
+
+    status: Mapped[str] = mapped_column(String(32), default="queued", index=True)
+    stage: Mapped[str] = mapped_column(String(64), default="queued")
+    total_candidates: Mapped[int] = mapped_column(Integer, default=0)
+    stage1_matched: Mapped[int] = mapped_column(Integer, default=0)
+    final_matched: Mapped[int] = mapped_column(Integer, default=0)
+    log_message: Mapped[str] = mapped_column(Text, default="")
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TopicScreeningResult(Base):
+    __tablename__ = "topic_screening_results"
+    __table_args__ = (
+        UniqueConstraint("run_id", "paper_id", name="uq_screening_run_paper"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    run_id: Mapped[int] = mapped_column(Integer, index=True)
+    paper_id: Mapped[int] = mapped_column(Integer, index=True)
+    score: Mapped[int] = mapped_column(Integer, default=0, index=True)
+    reason: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+

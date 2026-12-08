@@ -107,6 +107,24 @@ def parse_cvf_proceedings_html(
     return papers
 
 
+def parse_cvf_abstract_html(html: str) -> str:
+    """Extract the abstract text from a CVF Open Access paper detail page."""
+    soup = BeautifulSoup(html, "lxml")
+    abs_div = soup.find("div", id="abstract")
+    if not abs_div:
+        return ""
+    text = abs_div.get_text(" ", strip=True)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+async def fetch_cvf_abstract(client: httpx.AsyncClient, detail_url: str) -> str:
+    if not detail_url:
+        return ""
+    resp = await client.get(detail_url)
+    resp.raise_for_status()
+    return parse_cvf_abstract_html(resp.text)
+
+
 class CVFAdapter(ConferenceAdapter):
     def __init__(self, venue_key: str, venue_name: str, recommended_years: list[int]):
         self.venue_key = venue_key

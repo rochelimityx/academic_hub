@@ -24,6 +24,11 @@ class SyncManager:
         self._tasks[job_id] = task
         task.add_done_callback(lambda _: self._cleanup_task(job_id))
 
+    def start_selected_sync_job(self, job_id: int, paper_ids: list[int]) -> None:
+        task = asyncio.create_task(self._run_selected_sync(job_id, paper_ids))
+        self._tasks[job_id] = task
+        task.add_done_callback(lambda _: self._cleanup_task(job_id))
+
     def _cleanup_task(self, job_id: int) -> None:
         self._tasks.pop(job_id, None)
         self._cancel_flags.discard(job_id)
@@ -295,6 +300,89 @@ class SyncManager:
                     db.commit()
             finally:
                 db.close()
+
+    async def _run_selected_sync(self, job_id: int, paper_ids: list[int]) -> None:
+        unique_ids = list(dict.fromkeys(paper_ids))
+        db = SessionLocal()
+        try:
+            job = db.get(SyncJob, job_id)
+            if not job:
+                return
+            job.status = "running"
+            job.total_papers = len(unique_ids)
+            job.log_message = f"Starting Google Drive sync for {len(unique_ids)} selected papers..."
+            db.commit()
+        finally:
+            db.close()
+
+        if not drive_service.is_connected():
+            db = SessionLocal()
+            try:
+                job = db.get(SyncJob, job_id)
+                if job:
+                    job.status = "failed"
+                    job.finished_at = utcnow()
+                    job.log_message = "Google Drive 未连接，请先在“云盘与设置”完成 OAuth 授权。"
+                    db.commit()
+            finally:
+                db.close()
+            return
+
+        sem = asyncio.Semaphore(max(1, settings.sync_concurrency))
+        lock = asyncio.Lock()
+
+        async with httpx.AsyncClient(
+            timeout=settings.http_timeout_seconds,
+            follow_redirects=True,
+            headers={"User-Agent": "AcademicHub/0.1"},
+        ) as client:
+
+            async def worker(pid: int) -> None:
+                if job_id in self._cancel_flags:
+                    return
+                async with sem:
+                    if job_id in self._cancel_flags:
+                        return
+                    ok = await self._download_and_upload_paper(client, pid)
+                    async with lock:
+                        sdb = SessionLocal()
+                        try:
+                            j = sdb.get(SyncJob, job_id)
+                            if j:
+                                j.processed_papers += 1
+                                if ok:
+                                    j.synced_papers += 1
+                                else:
+                                    j.failed_papers += 1
+                                j.log_message = (
+                                    f"同步选中论文：{j.processed_papers}/{j.total_papers} "
+                                    f"(成功: {j.synced_papers}, 失败: {j.failed_papers})"
+                                )
+                                sdb.commit()
+                        finally:
+                            sdb.close()
+
+            await asyncio.gather(*(worker(pid) for pid in unique_ids))
+
+        db = SessionLocal()
+        try:
+            job = db.get(SyncJob, job_id)
+            if job:
+                if job_id in self._cancel_flags:
+                    job.status = "cancelled"
+                    job.log_message = f"已取消（已完成 {job.processed_papers}/{job.total_papers} 篇）。"
+                elif job.failed_papers > 0:
+                    job.status = "completed_with_errors"
+                    job.log_message = (
+                        f"同步完成但有 {job.failed_papers} 篇失败（成功 {job.synced_papers}/{job.total_papers}）。"
+                    )
+                else:
+                    job.status = "completed"
+                    job.log_message = f"已成功将 {job.synced_papers} 篇选中论文归档至 Google Drive。"
+                job.finished_at = utcnow()
+                db.commit()
+        finally:
+            db.close()
 
 
 sync_manager = SyncManager()

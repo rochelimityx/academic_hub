@@ -68,6 +68,11 @@
 - `PATCH /api/papers/{paper_id}` — Update `read_status`, `starred`, `tags`, `notes`.
 - `GET /api/papers/{paper_id}/pdf` — Stream PDF (from Google Drive if synced, otherwise proxy official PDF URL for seamless preview).
 - `POST /api/papers/{paper_id}/sync` — Trigger single-paper download & Google Drive sync.
+- `POST /api/papers/batch-sync` — Create a tracked Google Drive sync job for selected `paper_ids` (used after AI topic screening).
+- `POST /api/papers/enrich-abstracts` — Concurrently fetch missing official abstracts from CVF detail pages (`<div id="abstract">`).
+- `GET /api/ai/config` / `PUT /api/ai/config` / `POST /api/ai/test` — Manage OpenAI-compatible LLM settings (stored in gitignored `secrets/llm_config.json`) and test connectivity.
+- `POST /api/ai/screen` — Start a two-stage LLM topic screening run (`stage1_title_triage` -> optional CVF abstract enrichment -> `stage2_deep_scoring` + optional `auto_tag`).
+- `GET /api/ai/runs` / `GET /api/ai/runs/{run_id}` — List screening runs and fetch score-sorted paper results with Chinese rationales.
 - `POST /api/jobs` — Create & start a conference crawl/sync job (`venue`, `year`, `mode`, `limit_count`).
 - `GET /api/jobs` — List recent sync jobs.
 - `GET /api/jobs/{job_id}` — Get single job status & progress.
