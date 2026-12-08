@@ -116,6 +116,17 @@ export function PdfReaderModal({ paper, onClose, onUpdated }: Props) {
               作者：{paper.authors.length ? paper.authors.join(', ') : '未知'}
             </p>
 
+            {paper.abstract && (
+              <details open className="mb-3 rounded-xl border border-slate-200 bg-white p-3">
+                <summary className="cursor-pointer text-xs font-semibold text-slate-700 hover:text-indigo-600">
+                  官方摘要（Abstract）
+                </summary>
+                <p className="mt-2 max-h-40 overflow-y-auto text-xs leading-relaxed text-slate-600">
+                  {paper.abstract}
+                </p>
+              </details>
+            )}
+
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}

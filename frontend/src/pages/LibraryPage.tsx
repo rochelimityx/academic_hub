@@ -46,8 +46,18 @@ export function LibraryPage({ venues, onGoToJobs }: Props) {
   const [activePaper, setActivePaper] = useState<Paper | null>(null)
   const [copiedId, setCopiedId] = useState<number | null>(null)
   const [syncingId, setSyncingId] = useState<number | null>(null)
+  const [expandedAbsIds, setExpandedAbsIds] = useState<Set<number>>(new Set())
   const [enriching, setEnriching] = useState(false)
   const [enrichTip, setEnrichTip] = useState('')
+
+  const toggleAbstractExpand = (paperId: number) => {
+    setExpandedAbsIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(paperId)) next.delete(paperId)
+      else next.add(paperId)
+      return next
+    })
+  }
 
   const handleEnrichAbstracts = async () => {
     setEnriching(true)
@@ -324,9 +334,24 @@ export function LibraryPage({ venues, onGoToJobs }: Props) {
                     )}
 
                     {paper.abstract && (
-                      <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-slate-600">
-                        {paper.abstract}
-                      </p>
+                      <div className="mt-2">
+                        <p
+                          className={`text-xs leading-relaxed text-slate-600 ${
+                            expandedAbsIds.has(paper.id) ? '' : 'line-clamp-2'
+                          }`}
+                        >
+                          {paper.abstract}
+                        </p>
+                        {paper.abstract.length > 140 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleAbstractExpand(paper.id)}
+                            className="mt-1 text-xs font-medium text-indigo-600 hover:underline"
+                          >
+                            {expandedAbsIds.has(paper.id) ? '收起摘要' : '展开完整摘要'}
+                          </button>
+                        )}
+                      </div>
                     )}
 
                     {paper.error_message && (
