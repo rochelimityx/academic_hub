@@ -22,6 +22,26 @@
 
 ---
 
+## Session 2026-12-09 (Diagnose & Fix AI Screening Failures: Timeouts + JSON Quirks + Incremental Persistence) — Operator: `[gemini]`
+
+### 1. Root Cause Found in `data/academic_hub.db`
+- **Runs #4–#7 (`AI 筛选失败：`)**: `httpx.ReadTimeout` / network drop had an empty `str(exc)` and `llm_service.py` did not retry on `httpx.HTTPError`.
+- **Runs #3 & #8 (`Expecting ',' / ':' delimiter`)**: After running 1.5 hours across 6,932 papers (`stage1_matched: 3938`), a single batch returned slightly malformed JSON from `qiniu/conatus-free`, throwing an uncaught exception that discarded the entire run.
+
+### 2. Fixes Applied
+- `backend/app/services/llm_service.py`:
+  - Added exponential-backoff retry on `httpx.HTTPError` (timeouts / connection resets) and formatted empty `str(exc)` with `type(exc).__name__`.
+  - Hardened `extract_json_payload()` against trailing commas and single-quoted dicts, and added 1 retry in `chat_json()` when JSON decoding fails.
+- `backend/app/services/topic_screener.py`:
+  - Added per-batch `try/except` in both Stage 1 and Stage 2 so one bad batch is skipped with a counter instead of aborting the whole run.
+  - Persisted Stage 2 results **incrementally** after every batch so progress and scores appear live and are never lost.
+- `backend/tests/test_ai_and_abstract.py`: Expanded `test_extract_json_payload_variants` to cover trailing commas and single-quoted payloads.
+
+### 3. Verification Results (Observed)
+- `.\.venv\Scripts\pytest.exe -v`: **5 passed** in 2.4s.
+
+---
+
 ## Session 2026-12-08 (Optional Abstract Fetching During Crawl Jobs) — Operator: `[gemini]`
 
 ### 1. Summary of Changes

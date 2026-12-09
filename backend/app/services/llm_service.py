@@ -1,3 +1,4 @@
+import ast
 import asyncio
 import json
 import re
@@ -29,25 +30,40 @@ def _mask_key(key: str) -> str:
 
 
 def extract_json_payload(raw_text: str) -> Any:
-    """Parse JSON from an LLM response, stripping optional markdown code fences."""
+    """Parse JSON from an LLM response, tolerating markdown fences, trailing commas, and minor syntax quirks."""
     text = raw_text.strip()
     fence_match = re.search(r"```(?:json)?\s*([\s\S]*?)```", text, flags=re.IGNORECASE)
     if fence_match:
         text = fence_match.group(1).strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        # Fallback: locate first JSON object or array
-        start_obj = text.find("{")
-        start_arr = text.find("[")
-        starts = [i for i in (start_obj, start_arr) if i != -1]
-        if not starts:
-            raise
+
+    # Locate outermost JSON object or array if surrounded by prose
+    start_obj = text.find("{")
+    start_arr = text.find("[")
+    starts = [i for i in (start_obj, start_arr) if i != -1]
+    if starts:
         start = min(starts)
         end = max(text.rfind("}"), text.rfind("]"))
-        if end <= start:
-            raise
-        return json.loads(text[start : end + 1])
+        if end > start:
+            text = text[start : end + 1]
+
+    # Remove trailing commas before } or ]
+    cleaned = re.sub(r",\s*([}\]])", r"\1", text)
+
+    for candidate in (text, cleaned):
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            pass
+
+    # Fallback: Python literal dict/list (e.g. single quotes)
+    try:
+        parsed = ast.literal_eval(cleaned)
+        if isinstance(parsed, (dict, list)):
+            return parsed
+    except Exception:
+        pass
+
+    raise json.JSONDecodeError("Unable to parse LLM JSON response", cleaned, 0)
 
 
 class LLMService:
@@ -110,8 +126,20 @@ class LLMService:
         user_prompt: str,
         temperature: float = 0.1,
     ) -> Any:
-        text = await self.chat_text(system_prompt=system_prompt, user_prompt=user_prompt, temperature=temperature)
-        return extract_json_payload(text)
+        last_err: Exception | None = None
+        for attempt in range(2):
+            text = await self.chat_text(
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+                temperature=temperature,
+            )
+            try:
+                return extract_json_payload(text)
+            except json.JSONDecodeError as exc:
+                last_err = exc
+                if attempt == 0:
+                    await asyncio.sleep(1.0)
+        raise last_err or RuntimeError("LLM returned invalid JSON")
 
     async def chat_text(
         self,
@@ -144,7 +172,17 @@ class LLMService:
         last_error = ""
         async with httpx.AsyncClient(timeout=120.0, follow_redirects=True) as client:
             for attempt in range(max_attempts):
-                resp = await client.post(endpoint, headers=headers, json=payload)
+                try:
+                    resp = await client.post(endpoint, headers=headers, json=payload)
+                except httpx.HTTPError as exc:
+                    err_name = type(exc).__name__
+                    err_detail = str(exc).strip()
+                    last_error = f"{err_name}: {err_detail}" if err_detail else err_name
+                    if attempt < max_attempts - 1:
+                        await asyncio.sleep(min(25.0, 3.0 * (2**attempt)))
+                        continue
+                    raise RuntimeError(f"LLM API 网络/超时错误 ({last_error})") from exc
+
                 if resp.status_code == 429 or resp.status_code >= 500:
                     last_error = f"HTTP {resp.status_code}: {resp.text[:400]}"
                     if attempt < max_attempts - 1:

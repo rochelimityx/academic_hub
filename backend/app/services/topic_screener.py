@@ -140,6 +140,8 @@ class TopicScreener:
         try:
             # Stage 1: Fast Title Triage in batches of 50
             matched_ids: list[int] = []
+            s1_skipped = 0
+            s1_last_err = ""
             batch_size = 50
             for idx in range(0, len(candidate_pairs), batch_size):
                 batch = candidate_pairs[idx : idx + batch_size]
@@ -148,26 +150,36 @@ class TopicScreener:
                     f"Research Topic:\n{topic}\n\n"
                     f"Papers (ID: Title):\n" + "\n".join(lines)
                 )
-                data = await llm_service.chat_json(STAGE1_SYSTEM_PROMPT, user_prompt, temperature=0.1)
-                raw_ids = data.get("matched_ids", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-                valid_batch_ids = {pid for pid, _ in batch}
-                for raw_id in raw_ids:
-                    try:
-                        pid_int = int(raw_id)
-                        if pid_int in valid_batch_ids and pid_int not in matched_ids:
-                            matched_ids.append(pid_int)
-                    except (TypeError, ValueError):
-                        continue
+                try:
+                    data = await llm_service.chat_json(STAGE1_SYSTEM_PROMPT, user_prompt, temperature=0.1)
+                    raw_ids = data.get("matched_ids", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                    valid_batch_ids = {pid for pid, _ in batch}
+                    for raw_id in raw_ids:
+                        try:
+                            pid_int = int(raw_id)
+                            if pid_int in valid_batch_ids and pid_int not in matched_ids:
+                                matched_ids.append(pid_int)
+                        except (TypeError, ValueError):
+                            continue
+                except Exception as batch_exc:
+                    s1_skipped += 1
+                    s1_last_err = str(batch_exc).strip() or type(batch_exc).__name__
 
                 self._update_run(
                     run_id,
                     stage1_matched=len(matched_ids),
-                    log_message=f"第一阶段初筛进度：{min(idx + batch_size, len(candidate_pairs))}/{len(candidate_pairs)} 篇，已初筛命中 {len(matched_ids)} 篇...",
+                    log_message=(
+                        f"第一阶段初筛进度：{min(idx + batch_size, len(candidate_pairs))}/{len(candidate_pairs)} 篇，"
+                        f"已初筛命中 {len(matched_ids)} 篇"
+                        + (f"（跳过异常批次 {s1_skipped} 个）" if s1_skipped else "...")
+                    ),
                 )
                 if idx + batch_size < len(candidate_pairs):
                     await asyncio.sleep(1.0)
 
             if not matched_ids:
+                if s1_skipped and s1_last_err:
+                    raise RuntimeError(f"第一阶段全部批次异常，最后错误：{s1_last_err}")
                 self._update_run(
                     run_id,
                     status="completed",
@@ -207,10 +219,12 @@ class TopicScreener:
             finally:
                 db.close()
 
-            # Stage 2: Deep scoring in batches of 15
-            scored_items: list[tuple[int, int, str]] = []
+            # Stage 2: Deep scoring in batches of 15 with incremental DB persistence
             s2_batch_size = 15
             ordered_ids = [pid for pid in matched_ids if pid in paper_map]
+            final_count = 0
+            s2_skipped = 0
+            s2_last_err = ""
 
             for idx in range(0, len(ordered_ids), s2_batch_size):
                 batch_ids = ordered_ids[idx : idx + s2_batch_size]
@@ -227,74 +241,91 @@ class TopicScreener:
                     f"Research Topic:\n{topic}\n\n"
                     f"Candidate Papers:\n\n" + "\n---\n".join(blocks)
                 )
-                data = await llm_service.chat_json(STAGE2_SYSTEM_PROMPT, user_prompt, temperature=0.1)
-                items = data.get("results", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
-                valid_set = set(batch_ids)
-                for item in items:
-                    if not isinstance(item, dict):
-                        continue
+                batch_scored: list[tuple[int, int, str]] = []
+                try:
+                    data = await llm_service.chat_json(STAGE2_SYSTEM_PROMPT, user_prompt, temperature=0.1)
+                    items = data.get("results", []) if isinstance(data, dict) else (data if isinstance(data, list) else [])
+                    valid_set = set(batch_ids)
+                    for item in items:
+                        if not isinstance(item, dict):
+                            continue
+                        try:
+                            pid_int = int(item.get("id"))
+                            score_int = max(0, min(10, int(item.get("score", 0))))
+                        except (TypeError, ValueError):
+                            continue
+                        if pid_int in valid_set:
+                            reason = str(item.get("reason", "")).strip()[:500]
+                            batch_scored.append((pid_int, score_int, reason))
+                except Exception as batch_exc:
+                    s2_skipped += 1
+                    s2_last_err = str(batch_exc).strip() or type(batch_exc).__name__
+
+                if batch_scored:
+                    db = SessionLocal()
                     try:
-                        pid_int = int(item.get("id"))
-                        score_int = max(0, min(10, int(item.get("score", 0))))
-                    except (TypeError, ValueError):
-                        continue
-                    if pid_int in valid_set:
-                        reason = str(item.get("reason", "")).strip()[:500]
-                        scored_items.append((pid_int, score_int, reason))
+                        for pid_int, score_int, reason in batch_scored:
+                            db.add(
+                                TopicScreeningResult(
+                                    run_id=run_id,
+                                    paper_id=pid_int,
+                                    score=score_int,
+                                    reason=reason,
+                                )
+                            )
+                            if score_int >= min_score:
+                                final_count += 1
+                                if auto_tag:
+                                    p = db.get(Paper, pid_int)
+                                    if p:
+                                        try:
+                                            tags = json.loads(p.tags_json or "[]")
+                                        except json.JSONDecodeError:
+                                            tags = []
+                                        if auto_tag not in tags:
+                                            tags.append(auto_tag)
+                                            p.tags_json = json.dumps(tags, ensure_ascii=False)
+                        db.commit()
+                    finally:
+                        db.close()
 
                 self._update_run(
                     run_id,
-                    log_message=f"第二阶段精排进度：{min(idx + s2_batch_size, len(ordered_ids))}/{len(ordered_ids)} 篇...",
+                    final_matched=final_count,
+                    log_message=(
+                        f"第二阶段精排进度：{min(idx + s2_batch_size, len(ordered_ids))}/{len(ordered_ids)} 篇"
+                        f"（已命中 ≥{min_score} 分共 {final_count} 篇"
+                        + (f"，跳过异常批次 {s2_skipped} 个" if s2_skipped else "")
+                        + "）"
+                    ),
                 )
                 if idx + s2_batch_size < len(ordered_ids):
                     await asyncio.sleep(1.0)
 
-            # Save results & apply auto_tag for papers >= min_score
-            db = SessionLocal()
-            try:
-                final_count = 0
-                for pid_int, score_int, reason in scored_items:
-                    db.add(
-                        TopicScreeningResult(
-                            run_id=run_id,
-                            paper_id=pid_int,
-                            score=score_int,
-                            reason=reason,
-                        )
-                    )
-                    if score_int >= min_score:
-                        final_count += 1
-                        if auto_tag:
-                            p = db.get(Paper, pid_int)
-                            if p:
-                                try:
-                                    tags = json.loads(p.tags_json or "[]")
-                                except json.JSONDecodeError:
-                                    tags = []
-                                if auto_tag not in tags:
-                                    tags.append(auto_tag)
-                                    p.tags_json = json.dumps(tags, ensure_ascii=False)
+            if final_count == 0 and s2_skipped and s2_skipped * s2_batch_size >= len(ordered_ids) and s2_last_err:
+                raise RuntimeError(f"第二阶段全部批次异常，最后错误：{s2_last_err}")
 
-                run = db.get(TopicScreeningRun, run_id)
-                if run:
-                    run.status = "completed"
-                    run.stage = "done"
-                    run.final_matched = final_count
-                    run.finished_at = utcnow()
-                    run.log_message = (
-                        f"筛选完成：初筛 {len(matched_ids)} 篇，精排达到 {min_score} 分以上共 {final_count} 篇。"
-                    )
-                db.commit()
-            finally:
-                db.close()
+            self._update_run(
+                run_id,
+                status="completed",
+                stage="done",
+                final_matched=final_count,
+                finished_at=utcnow(),
+                log_message=(
+                    f"筛选完成：初筛 {len(matched_ids)} 篇，精排达到 {min_score} 分以上共 {final_count} 篇"
+                    + (f"（过程跳过 {s1_skipped + s2_skipped} 个异常批次）" if (s1_skipped + s2_skipped) else "。")
+                ),
+            )
 
         except Exception as exc:
+            err_detail = str(exc).strip()
+            err_msg = f"{type(exc).__name__}: {err_detail}" if err_detail else type(exc).__name__
             self._update_run(
                 run_id,
                 status="failed",
                 stage="failed",
                 finished_at=utcnow(),
-                log_message=f"AI 筛选失败：{str(exc)[:600]}",
+                log_message=f"AI 筛选失败：{err_msg[:600]}",
             )
 
     def _update_run(self, run_id: int, **kwargs) -> None:

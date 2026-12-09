@@ -26,10 +26,12 @@ def test_parse_cvf_abstract_html():
 
 def test_extract_json_payload_variants():
     assert extract_json_payload('{"matched_ids": [1, 2]}') == {"matched_ids": [1, 2]}
-    fenced = 'Here is the result:\n```json\n{"results": [{"id": 5, "score": 9, "reason": "高度相关"}]}\n```'
+    fenced = 'Here is the result:\n```json\n{"results": [{"id": 5, "score": 9, "reason": "高度相关"},],}\n```'
     parsed = extract_json_payload(fenced)
     assert parsed["results"][0]["id"] == 5
     assert parsed["results"][0]["score"] == 9
+    single_quoted = "{'matched_ids': [10, 20]}"
+    assert extract_json_payload(single_quoted) == {"matched_ids": [10, 20]}
 
 
 def test_ai_config_and_runs_api():
