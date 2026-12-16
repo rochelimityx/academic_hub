@@ -3,8 +3,27 @@ import json
 import httpx
 from sqlalchemy import select
 
+from app.adapters.acl import fetch_acl_abstract
 from app.adapters.cvf import fetch_cvf_abstract
+from app.adapters.ecva import fetch_ecva_abstract
+from app.adapters.neurips import fetch_neurips_abstract
+from app.adapters.pmlr import fetch_pmlr_abstract
 from app.core.config import settings
+
+
+async def _fetch_abstract_for_url(client: httpx.AsyncClient, detail_url: str) -> str:
+    low = (detail_url or "").lower()
+    if "thecvf.com" in low:
+        return await fetch_cvf_abstract(client, detail_url)
+    if "ecva.net" in low:
+        return await fetch_ecva_abstract(client, detail_url)
+    if "proceedings.neurips.cc" in low:
+        return await fetch_neurips_abstract(client, detail_url)
+    if "proceedings.mlr.press" in low:
+        return await fetch_pmlr_abstract(client, detail_url)
+    if "aclanthology.org" in low:
+        return await fetch_acl_abstract(client, detail_url)
+    return ""
 from app.db.database import SessionLocal
 from app.db.models import Paper, TopicScreeningResult, TopicScreeningRun, utcnow
 from app.services.llm_service import llm_service
@@ -55,7 +74,7 @@ async def enrich_missing_abstracts(
             nonlocal enriched, failed
             async with sem:
                 try:
-                    abstract = await fetch_cvf_abstract(client, url)
+                    abstract = await _fetch_abstract_for_url(client, url)
                     if abstract:
                         sdb = SessionLocal()
                         try:

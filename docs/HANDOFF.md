@@ -22,6 +22,26 @@
 
 ---
 
+## Session 2026-12-16 (Expand to 13 Conferences: ECCV, ICLR, NeurIPS, ICML, COLT, ACL, EMNLP, NAACL, ICRA, IROS) — Operator: `[gemini]`
+
+### 1. Summary of Changes
+Added 6 new conference adapter modules and multi-source abstract enrichment routing, expanding `ADAPTER_REGISTRY` from 3 to **13 venues**:
+- `backend/app/adapters/ecva.py`: **ECCV** via `ecva.net/papers.php` + detail abstract parser.
+- `backend/app/adapters/iclr.py`: **ICLR** via `iclr.cc/static/virtual/data/iclr-{year}-orals-posters.json` (includes full abstracts inline).
+- `backend/app/adapters/neurips.py`: **NeurIPS** via `proceedings.neurips.cc/paper_files/paper/{year}` + detail abstract parser.
+- `backend/app/adapters/pmlr.py`: **ICML** & **COLT** via `proceedings.mlr.press/` dynamic volume lookup + detail abstract parser.
+- `backend/app/adapters/acl.py`: **ACL**, **EMNLP**, **NAACL** via `aclanthology.org/events/{slug}-{year}/` (includes full abstracts inline).
+- `backend/app/adapters/openalex.py`: **ICRA** (`S4210217939`) & **IROS** (`S4393918188`) via OpenAlex API (metadata + reconstructed abstracts + open-access PDF links where available).
+- `backend/app/adapters/registry.py` & `backend/app/services/topic_screener.py`: Registered all 13 venues and routed `enrich_missing_abstracts()` across CVF, ECVA, NeurIPS, PMLR, and ACL Anthology.
+- `backend/tests/test_multi_adapters.py`: Added 6 unit/API tests.
+
+### 2. Verification Results (Observed)
+- `.\.venv\Scripts\pytest.exe -v`: **11 passed** in 3.74s.
+- Live smoke test (`limit=1`, year `2024`) across all 10 new venues (`ECCV`, `ICLR`, `NeurIPS`, `ICML`, `COLT`, `ACL`, `EMNLP`, `NAACL`, `ICRA`, `IROS`): **10/10 succeeded**.
+- Note for `agy`/future sessions: `openreview.net/pdf?id=...` currently returns HTTP 403 bot challenge to raw `httpx`, and IEEE ICRA/IROS official PDFs are paywalled (OpenAlex provides open-access PDFs where available).
+
+---
+
 ## Session 2026-12-09 (Diagnose & Fix AI Screening Failures: Timeouts + JSON Quirks + Incremental Persistence) — Operator: `[gemini]`
 
 ### 1. Root Cause Found in `data/academic_hub.db`
