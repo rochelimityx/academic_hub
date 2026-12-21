@@ -10,6 +10,8 @@ from app.core.config import settings
 
 ECVA_BASE_URL = "https://www.ecva.net/"
 ECVA_PAPERS_URL = "https://www.ecva.net/papers.php"
+ECCV_VIRTUAL_BASE_URL = "https://eccv.ecva.net/"
+ECCV_VIRTUAL_PAPERS_URL_TEMPLATE = ECCV_VIRTUAL_BASE_URL + "virtual/{year}/papers.html"
 
 
 def _slugify_external_id(pdf_url: str, title: str, year: int) -> str:
@@ -111,11 +113,76 @@ async def fetch_ecva_abstract(client: httpx.AsyncClient, detail_url: str) -> str
     return re.sub(r"\s+", " ", abs_div.get_text(" ", strip=True)).strip()
 
 
+def parse_eccv_virtual_papers_html(html: str, year: int, limit: int | None = None) -> list[CrawledPaper]:
+    soup = BeautifulSoup(html, "lxml")
+    prefix = f"/virtual/{year}/poster/"
+    papers: list[CrawledPaper] = []
+    seen_ids: set[str] = set()
+
+    for li in soup.find_all("li"):
+        a = li.find("a", href=True)
+        if not a:
+            continue
+        href = a["href"].strip()
+        if not href.startswith(prefix):
+            continue
+        title = a.get_text(" ", strip=True).strip()
+        if not title:
+            continue
+
+        poster_id = href.rstrip("/").split("/")[-1]
+        external_id = f"ECCV_{year}_{poster_id}"
+        if external_id in seen_ids:
+            continue
+        seen_ids.add(external_id)
+
+        papers.append(
+            CrawledPaper(
+                venue="ECCV",
+                year=year,
+                external_id=external_id,
+                title=title,
+                authors=[],
+                detail_url=urljoin(ECCV_VIRTUAL_BASE_URL, href),
+                pdf_url="",
+                supp_url="",
+                bibtex="",
+                version_type="camera_ready",
+            )
+        )
+        if limit is not None and len(papers) >= limit:
+            break
+
+    return papers
+
+
+async def fetch_eccv_virtual_detail(client: httpx.AsyncClient, detail_url: str) -> tuple[str, str]:
+    if not detail_url:
+        return "", ""
+    resp = await client.get(detail_url)
+    resp.raise_for_status()
+    soup = BeautifulSoup(resp.text, "lxml")
+
+    pdf_url = ""
+    for a in soup.find_all("a", href=True):
+        href = a["href"].strip()
+        if href.lower().endswith(".pdf"):
+            pdf_url = urljoin(ECCV_VIRTUAL_BASE_URL, href)
+            break
+
+    abstract = ""
+    abs_div = soup.find("div", class_="abstract-text") or soup.find("div", class_="abstract-section")
+    if abs_div:
+        abstract = re.sub(r"\s+", " ", abs_div.get_text(" ", strip=True)).strip()
+
+    return pdf_url, abstract
+
+
 class ECVAAdapter(ConferenceAdapter):
     venue_key = "ECCV"
     venue_name = "European Conference on Computer Vision"
     description = "Official ECCV Camera-Ready proceedings via ECVA Open Access."
-    recommended_years = [2024, 2022, 2020, 2018]
+    recommended_years = [2026, 2024, 2022, 2020, 2018]
 
     async def fetch_papers(self, year: int, limit: int | None = None) -> list[CrawledPaper]:
         async with httpx.AsyncClient(
@@ -123,11 +190,19 @@ class ECVAAdapter(ConferenceAdapter):
             follow_redirects=True,
             headers={"User-Agent": "AcademicHub/0.1"},
         ) as client:
+            if year >= 2026:
+                resp = await client.get(ECCV_VIRTUAL_PAPERS_URL_TEMPLATE.format(year=year))
+                resp.raise_for_status()
+                papers = parse_eccv_virtual_papers_html(resp.text, year=year, limit=limit)
+                if not papers:
+                    raise RuntimeError(f"No papers found for ECCV {year} on eccv.ecva.net.")
+                return papers
+
             resp = await client.get(ECVA_PAPERS_URL)
             resp.raise_for_status()
         papers = parse_ecva_proceedings_html(resp.text, year=year, limit=limit)
         if not papers:
             raise RuntimeError(
-                f"No papers found for ECCV {year} on ecva.net (ECCV is biennial: 2018, 2020, 2022, 2024)."
+                f"No papers found for ECCV {year} on ecva.net (ECCV is biennial: 2018, 2020, 2022, 2024, 2026)."
             )
         return papers
