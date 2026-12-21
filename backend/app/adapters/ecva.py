@@ -104,6 +104,9 @@ def parse_ecva_proceedings_html(html: str, year: int, limit: int | None = None) 
 async def fetch_ecva_abstract(client: httpx.AsyncClient, detail_url: str) -> str:
     if not detail_url:
         return ""
+    if "eccv.ecva.net/virtual/" in detail_url.lower():
+        _, abstract = await fetch_eccv_virtual_detail(client, detail_url)
+        return abstract
     resp = await client.get(detail_url)
     resp.raise_for_status()
     soup = BeautifulSoup(resp.text, "lxml")
@@ -156,12 +159,8 @@ def parse_eccv_virtual_papers_html(html: str, year: int, limit: int | None = Non
     return papers
 
 
-async def fetch_eccv_virtual_detail(client: httpx.AsyncClient, detail_url: str) -> tuple[str, str]:
-    if not detail_url:
-        return "", ""
-    resp = await client.get(detail_url)
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "lxml")
+def parse_eccv_virtual_detail_html(html: str) -> tuple[str, str]:
+    soup = BeautifulSoup(html, "lxml")
 
     pdf_url = ""
     for a in soup.find_all("a", href=True):
@@ -176,6 +175,14 @@ async def fetch_eccv_virtual_detail(client: httpx.AsyncClient, detail_url: str) 
         abstract = re.sub(r"\s+", " ", abs_div.get_text(" ", strip=True)).strip()
 
     return pdf_url, abstract
+
+
+async def fetch_eccv_virtual_detail(client: httpx.AsyncClient, detail_url: str) -> tuple[str, str]:
+    if not detail_url:
+        return "", ""
+    resp = await client.get(detail_url)
+    resp.raise_for_status()
+    return parse_eccv_virtual_detail_html(resp.text)
 
 
 class ECVAAdapter(ConferenceAdapter):

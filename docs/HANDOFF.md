@@ -16,10 +16,14 @@
   - Rewrote `README.md` with full Linux/macOS and Windows deployment, startup, Google Drive OAuth, LLM API, and proxy instructions.
   - Added `start-backend.sh` and `start-frontend.sh` for Linux/macOS alongside existing `.ps1` scripts.
   - Added `frontend/*.tsbuildinfo` to `.gitignore` and removed `frontend/tsconfig.tsbuildinfo` from git tracking; redacted personal email in `docs/HANDOFF.md`.
+- Fixed ECCV 2026 `Missing PDF URL` failure during sync / PDF preview / abstract enrichment:
+  - `backend/app/adapters/ecva.py` & `registry.py`: Added `parse_eccv_virtual_detail_html`, `resolve_paper_detail()`, and routed `eccv.ecva.net/virtual/` inside `fetch_ecva_abstract()`.
+  - `backend/app/services/sync_manager.py`, `topic_screener.py`, & `api/routes/papers.py`: Lazily resolve and persist `pdf_url` (and `abstract`) via `resolve_paper_detail()` when syncing, streaming PDFs, or enriching abstracts.
+  - `backend/tests/test_multi_adapters.py`: Added `test_parse_eccv_virtual_html_and_detail`.
 
 ### 2. Verification Results (Observed)
-- `backend/.venv/bin/pytest -v`: **12 passed** in 0.77s.
-- `frontend`: `npm run build` -> **0 errors** in 2.12s.
+- `backend/.venv/bin/pytest -v`: **13 passed** in 0.76s.
+- `frontend`: `npm run build` -> **0 errors** in 1.94s.
 
 ---
 

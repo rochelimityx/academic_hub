@@ -6,6 +6,7 @@ import httpx
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.adapters.registry import resolve_paper_detail
 from app.core.config import settings
 from app.db.database import get_db
 from app.db.models import Paper, SyncJob
@@ -245,13 +246,26 @@ async def stream_paper_pdf(paper_id: int, db: Session = Depends(get_db)) -> Resp
             pdf_bytes = None
 
     if pdf_bytes is None:
-        if not paper.pdf_url:
-            raise HTTPException(status_code=404, detail="No PDF source available for this paper")
         async with httpx.AsyncClient(
             timeout=settings.http_timeout_seconds,
             follow_redirects=True,
             headers={"User-Agent": "AcademicHub/0.1"},
         ) as client:
+            if not paper.pdf_url and paper.detail_url:
+                try:
+                    resolved_pdf, resolved_abstract = await resolve_paper_detail(client, paper.detail_url)
+                    if resolved_pdf:
+                        paper.pdf_url = resolved_pdf
+                    if resolved_abstract and not (paper.abstract or "").strip():
+                        paper.abstract = resolved_abstract
+                    if resolved_pdf or resolved_abstract:
+                        db.commit()
+                except Exception:
+                    pass
+
+            if not paper.pdf_url:
+                raise HTTPException(status_code=404, detail="No PDF source available for this paper")
+
             resp = await client.get(paper.pdf_url)
             if resp.status_code != 200:
                 raise HTTPException(status_code=502, detail="Failed to fetch PDF from upstream source")

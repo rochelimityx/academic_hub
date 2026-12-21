@@ -1,7 +1,9 @@
+import httpx
+
 from app.adapters.acl import ACLAnthologyAdapter
 from app.adapters.base import ConferenceAdapter
 from app.adapters.cvf import CVFAdapter
-from app.adapters.ecva import ECVAAdapter
+from app.adapters.ecva import ECVAAdapter, fetch_eccv_virtual_detail
 from app.adapters.iclr import ICLRAdapter
 from app.adapters.neurips import NeurIPSAdapter
 from app.adapters.openalex import OpenAlexAdapter
@@ -82,3 +84,11 @@ def get_adapter(venue: str) -> ConferenceAdapter:
         supported = ", ".join(sorted(ADAPTER_REGISTRY.keys()))
         raise ValueError(f"Unsupported venue '{venue}'. Supported venues: {supported}")
     return ADAPTER_REGISTRY[key]
+
+
+async def resolve_paper_detail(client: httpx.AsyncClient, detail_url: str) -> tuple[str, str]:
+    """Lazily resolve (pdf_url, abstract) from a paper detail page when supported."""
+    low = (detail_url or "").lower()
+    if "eccv.ecva.net/virtual/" in low:
+        return await fetch_eccv_virtual_detail(client, detail_url)
+    return "", ""

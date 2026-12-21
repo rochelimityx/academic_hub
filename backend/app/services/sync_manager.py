@@ -5,7 +5,7 @@ from pathlib import Path
 import httpx
 from sqlalchemy import select
 
-from app.adapters.registry import get_adapter
+from app.adapters.registry import get_adapter, resolve_paper_detail
 from app.core.config import settings
 from app.db.database import SessionLocal
 from app.db.models import Paper, SyncJob, utcnow
@@ -46,7 +46,7 @@ class SyncManager:
             paper = db.get(Paper, paper_id)
             if not paper:
                 raise ValueError(f"Paper {paper_id} not found")
-            if not paper.pdf_url:
+            if not paper.pdf_url and not paper.detail_url:
                 raise ValueError("Paper does not have a valid PDF URL")
             if not drive_service.is_connected():
                 raise RuntimeError("Google Drive is not connected. Please connect it in Settings first.")
@@ -75,6 +75,15 @@ class SyncManager:
                 return False
             if paper.sync_status == "synced" and paper.drive_file_id:
                 return True
+            if not paper.pdf_url and paper.detail_url:
+                resolved_pdf, resolved_abstract = await resolve_paper_detail(client, paper.detail_url)
+                if resolved_pdf:
+                    paper.pdf_url = resolved_pdf
+                if resolved_abstract and not (paper.abstract or "").strip():
+                    paper.abstract = resolved_abstract
+                if resolved_pdf or resolved_abstract:
+                    db.commit()
+
             if not paper.pdf_url:
                 paper.sync_status = "failed"
                 paper.error_message = "Missing PDF URL"

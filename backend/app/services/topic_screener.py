@@ -8,22 +8,27 @@ from app.adapters.cvf import fetch_cvf_abstract
 from app.adapters.ecva import fetch_ecva_abstract
 from app.adapters.neurips import fetch_neurips_abstract
 from app.adapters.pmlr import fetch_pmlr_abstract
+from app.adapters.registry import resolve_paper_detail
 from app.core.config import settings
 
 
-async def _fetch_abstract_for_url(client: httpx.AsyncClient, detail_url: str) -> str:
+async def _fetch_detail_for_url(client: httpx.AsyncClient, detail_url: str) -> tuple[str, str]:
+    """Return (abstract, pdf_url) fetched from detail_url."""
     low = (detail_url or "").lower()
+    if "eccv.ecva.net/virtual/" in low:
+        pdf_url, abstract = await resolve_paper_detail(client, detail_url)
+        return abstract, pdf_url
     if "thecvf.com" in low:
-        return await fetch_cvf_abstract(client, detail_url)
+        return await fetch_cvf_abstract(client, detail_url), ""
     if "ecva.net" in low:
-        return await fetch_ecva_abstract(client, detail_url)
+        return await fetch_ecva_abstract(client, detail_url), ""
     if "proceedings.neurips.cc" in low:
-        return await fetch_neurips_abstract(client, detail_url)
+        return await fetch_neurips_abstract(client, detail_url), ""
     if "proceedings.mlr.press" in low:
-        return await fetch_pmlr_abstract(client, detail_url)
+        return await fetch_pmlr_abstract(client, detail_url), ""
     if "aclanthology.org" in low:
-        return await fetch_acl_abstract(client, detail_url)
-    return ""
+        return await fetch_acl_abstract(client, detail_url), ""
+    return "", ""
 from app.db.database import SessionLocal
 from app.db.models import Paper, TopicScreeningResult, TopicScreeningRun, utcnow
 from app.services.llm_service import llm_service
@@ -74,15 +79,21 @@ async def enrich_missing_abstracts(
             nonlocal enriched, failed
             async with sem:
                 try:
-                    abstract = await _fetch_abstract_for_url(client, url)
-                    if abstract:
+                    abstract, pdf_url = await _fetch_detail_for_url(client, url)
+                    if abstract or pdf_url:
                         sdb = SessionLocal()
                         try:
                             p = sdb.get(Paper, pid)
                             if p:
-                                p.abstract = abstract
+                                if abstract:
+                                    p.abstract = abstract
+                                if pdf_url and not (p.pdf_url or "").strip():
+                                    p.pdf_url = pdf_url
                                 sdb.commit()
-                                enriched += 1
+                                if abstract:
+                                    enriched += 1
+                                else:
+                                    failed += 1
                         finally:
                             sdb.close()
                     else:
