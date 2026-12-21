@@ -1,6 +1,25 @@
+import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+
+def _normalize_proxy_env() -> None:
+    """Normalize desktop 'socks://' proxy URLs (e.g. GNOME/Ubuntu) to 'socks5://' for httpx."""
+    for key in (
+        "ALL_PROXY",
+        "all_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "HTTPS_PROXY",
+        "https_proxy",
+    ):
+        val = os.environ.get(key)
+        if val and val.strip().lower().startswith("socks://"):
+            os.environ[key] = "socks5://" + val.strip()[len("socks://"):]
+
+
+_normalize_proxy_env()
 
 from app.api.routes import ai, drive, jobs, papers, venues
 from app.core.config import settings

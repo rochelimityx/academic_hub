@@ -1,7 +1,8 @@
+import httpx
 from fastapi.testclient import TestClient
 
 from app.adapters.cvf import parse_cvf_proceedings_html
-from app.main import app
+from app.main import _normalize_proxy_env, app
 
 
 SAMPLE_CVF_HTML = """
@@ -44,3 +45,14 @@ def test_api_health_and_venues():
         assert r_venues.status_code == 200
         keys = [v["key"] for v in r_venues.json()]
         assert "CVPR" in keys
+
+
+def test_normalize_socks_proxy_env(monkeypatch):
+    monkeypatch.setenv("all_proxy", "socks://127.0.0.1:7897/")
+    monkeypatch.setenv("ALL_PROXY", "SOCKS://127.0.0.1:7897/")
+    _normalize_proxy_env()
+    assert httpx.Client()._mounts is not None
+    import os
+
+    assert os.environ["all_proxy"] == "socks5://127.0.0.1:7897/"
+    assert os.environ["ALL_PROXY"] == "socks5://127.0.0.1:7897/"
