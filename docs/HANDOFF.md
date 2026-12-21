@@ -4,6 +4,25 @@
 
 ---
 
+## Session 2026-12-21 (Linux Environment Setup & GNOME `socks://` Proxy Fix) — Operator: `[agy]`
+
+### 1. Summary of Changes
+- Configured Linux dev environment on `/home/yixin/academic_hub`: conda `academic_hub` (Python 3.11.18) -> `backend/.venv`, Node.js v22.24.0 (`nvm`) -> `frontend/node_modules`.
+- Fixed `Unknown scheme for proxy URL URL('socks://127.0.0.1:7897/')` triggered by Ubuntu/GNOME setting `ALL_PROXY`/`all_proxy=socks://...`:
+  - `backend/app/main.py`: Added `_normalize_proxy_env()` on startup to rewrite `socks://` proxy env vars to `socks5://` for `httpx`.
+  - `backend/requirements.txt`: Added `socksio==1.0.0` and installed into `backend/.venv`.
+  - `backend/tests/test_cvf_and_api.py`: Added `test_normalize_socks_proxy_env`.
+- Prepared repository for GitHub collaboration:
+  - Rewrote `README.md` with full Linux/macOS and Windows deployment, startup, Google Drive OAuth, LLM API, and proxy instructions.
+  - Added `start-backend.sh` and `start-frontend.sh` for Linux/macOS alongside existing `.ps1` scripts.
+  - Added `frontend/*.tsbuildinfo` to `.gitignore` and removed `frontend/tsconfig.tsbuildinfo` from git tracking; redacted personal email in `docs/HANDOFF.md`.
+
+### 2. Verification Results (Observed)
+- `backend/.venv/bin/pytest -v`: **12 passed** in 0.77s.
+- `frontend`: `npm run build` -> **0 errors** in 2.12s.
+
+---
+
 ## Session 2026-12-08 (LLM 429 Exponential Backoff & Batch Pacing) — Operator: `[gemini]`
 
 ### 1. Summary of Changes
@@ -90,7 +109,7 @@ Added 6 new conference adapter modules and multi-source abstract enrichment rout
   - `frontend/src/App.tsx`: Switched `refreshMeta` from `Promise.all` to `Promise.allSettled` so one failing/slow endpoint does not blank out the others.
 
 ### 2. Verification Results (Observed)
-- Direct Python check (`drive_service.get_status()`): returned `credentials_present: true`, `connected: true`, `account_email: "rochelimityx@gmail.com"`.
+- Direct Python check (`drive_service.get_status()`): returned `credentials_present: true`, `connected: true`, `account_email: "<redacted>@gmail.com"`.
 - `.\.venv\Scripts\pytest.exe -v`: **5 passed** in 2.73s.
 - `npm run build`: **0 errors** in 2.91s.
 

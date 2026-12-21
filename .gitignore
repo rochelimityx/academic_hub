@@ -9,6 +9,7 @@ backend/.venv/
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
+frontend/*.tsbuildinfo
 
 # Local runtime data & secrets (NEVER commit)
 data/
